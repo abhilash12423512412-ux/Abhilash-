@@ -1,0 +1,213 @@
+name: Abhilash App
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/home.yml']
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Write app files
+        run: |
+          mkdir -p app/src/main/java/com/abhilash/home
+
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          EOF
+
+          echo "plugins { id 'com.android.application' version '8.5.2' apply false }" > build.gradle
+
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' }
+          android {
+              namespace 'com.abhilash.home'
+              compileSdk 34
+              defaultConfig {
+                  applicationId 'com.abhilash.home'
+                  minSdk 26
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0'
+              }
+          }
+          EOF
+
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <queries>
+                  <intent>
+                      <action android:name="android.intent.action.MAIN"/>
+                      <category android:name="android.intent.category.LAUNCHER"/>
+                  </intent>
+              </queries>
+              <application android:label="Abhilash">
+                  <activity android:name=".MainActivity" android:exported="true"
+                      android:launchMode="singleTask"
+                      android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.HOME"/>
+                          <category android:name="android.intent.category.DEFAULT"/>
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat > app/src/main/java/com/abhilash/home/MainActivity.java <<'EOF'
+          package com.abhilash.home;
+
+          import android.app.Activity;
+          import android.content.ComponentName;
+          import android.content.Intent;
+          import android.content.pm.PackageManager;
+          import android.content.pm.ResolveInfo;
+          import android.graphics.Color;
+          import android.graphics.Outline;
+          import android.graphics.drawable.GradientDrawable;
+          import android.os.Bundle;
+          import android.view.Gravity;
+          import android.view.View;
+          import android.view.ViewGroup;
+          import android.view.ViewOutlineProvider;
+          import android.widget.BaseAdapter;
+          import android.widget.GridView;
+          import android.widget.ImageView;
+          import android.widget.LinearLayout;
+          import android.widget.TextClock;
+          import android.widget.TextView;
+          import java.util.ArrayList;
+          import java.util.Collections;
+          import java.util.List;
+
+          public class MainActivity extends Activity {
+              private final List<ResolveInfo> apps = new ArrayList<>();
+
+              @Override
+              protected void onResume() {
+                  super.onResume();
+                  PackageManager pm = getPackageManager();
+                  apps.clear();
+                  apps.addAll(pm.queryIntentActivities(
+                          new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0));
+                  Collections.sort(apps, new ResolveInfo.DisplayNameComparator(pm));
+
+                  LinearLayout root = new LinearLayout(this);
+                  root.setOrientation(LinearLayout.VERTICAL);
+                  root.setFitsSystemWindows(true);
+                  root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                          new int[]{Color.parseColor("#0F2C59"), Color.parseColor("#2E86DE")}));
+
+                  TextClock time = new TextClock(this);
+                  time.setFormat12Hour("h:mm");
+                  time.setFormat24Hour("HH:mm");
+                  style(time, 72);
+                  root.addView(time);
+                  TextClock date = new TextClock(this);
+                  date.setFormat12Hour("EEEE, d MMMM");
+                  date.setFormat24Hour("EEEE, d MMMM");
+                  style(date, 20);
+                  root.addView(date);
+
+                  GridView grid = new GridView(this);
+                  grid.setNumColumns(4);
+                  grid.setVerticalSpacing(dp(18));
+                  grid.setPadding(dp(8), dp(24), dp(8), dp(8));
+                  grid.setAdapter(new BaseAdapter() {
+                      @Override public int getCount() { return apps.size(); }
+                      @Override public Object getItem(int i) { return apps.get(i); }
+                      @Override public long getItemId(int i) { return i; }
+                      @Override public View getView(int i, View old, ViewGroup parent) {
+                          return tile(apps.get(i), true);
+                      }
+                  });
+                  root.addView(grid, new LinearLayout.LayoutParams(-1, 0, 1));
+
+                  LinearLayout dock = new LinearLayout(this);
+                  GradientDrawable glass = new GradientDrawable();
+                  glass.setColor(0x33FFFFFF);
+                  glass.setCornerRadius(dp(28));
+                  dock.setBackground(glass);
+                  dock.setPadding(0, dp(12), 0, dp(12));
+                  addToDock(dock, new Intent(Intent.ACTION_DIAL));
+                  addToDock(dock, new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MESSAGING));
+                  addToDock(dock, new Intent("android.media.action.STILL_IMAGE_CAMERA"));
+                  addToDock(dock, new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_BROWSER));
+                  LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+                  p.setMargins(dp(12), dp(6), dp(12), dp(12));
+                  root.addView(dock, p);
+                  setContentView(root);
+              }
+
+              private void addToDock(LinearLayout dock, Intent intent) {
+                  ResolveInfo found = getPackageManager().resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY);
+                  if (found == null) return;
+                  for (ResolveInfo app : apps) {
+                      if (app.activityInfo.packageName.equals(found.activityInfo.packageName)) {
+                          dock.addView(tile(app, false), new LinearLayout.LayoutParams(0, -2, 1));
+                          return;
+                      }
+                  }
+              }
+
+              private View tile(ResolveInfo app, boolean label) {
+                  PackageManager pm = getPackageManager();
+                  LinearLayout box = new LinearLayout(this);
+                  box.setOrientation(LinearLayout.VERTICAL);
+                  box.setGravity(Gravity.CENTER_HORIZONTAL);
+                  ImageView icon = new ImageView(this);
+                  icon.setImageDrawable(app.loadIcon(pm));
+                  icon.setOutlineProvider(new ViewOutlineProvider() {
+                      @Override public void getOutline(View v, Outline o) {
+                          o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(14));
+                      }
+                  });
+                  icon.setClipToOutline(true);
+                  box.addView(icon, new LinearLayout.LayoutParams(dp(58), dp(58)));
+                  if (label) {
+                      TextView name = new TextView(this);
+                      name.setText(app.loadLabel(pm));
+                      name.setSingleLine(true);
+                      style(name, 13);
+                      box.addView(name);
+                  }
+                  box.setOnClickListener(v -> startActivity(new Intent(Intent.ACTION_MAIN)
+                          .addCategory(Intent.CATEGORY_LAUNCHER)
+                          .setComponent(new ComponentName(app.activityInfo.packageName, app.activityInfo.name))
+                          .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)));
+                  return box;
+              }
+
+              private void style(TextView view, int size) {
+                  view.setTextSize(size);
+                  view.setTextColor(Color.WHITE);
+                  view.setGravity(Gravity.CENTER);
+              }
+
+              private int dp(int value) {
+                  return (int) (value * getResources().getDisplayMetrics().density);
+              }
+
+              @Override
+              public void onBackPressed() { }
+          }
+          EOF
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.7
+      - run: gradle assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: abhilash-app
+          path: app/build/outputs/apk/debug/app-debug.apk
