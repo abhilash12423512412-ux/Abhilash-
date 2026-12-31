@@ -28,7 +28,7 @@ jobs:
                   applicationId 'com.abhilash.home'
                   minSdk 26
                   targetSdk 34
-                  versionCode 1
+                  versionCode 2
                   versionName '1.0'
               }
           }
@@ -69,6 +69,14 @@ jobs:
           import android.content.pm.PackageManager;
           import android.content.pm.ResolveInfo;
           import android.graphics.Color;
+          import android.graphics.Canvas;
+          import android.graphics.ColorFilter;
+          import android.graphics.Paint;
+          import android.graphics.Path;
+          import android.graphics.PixelFormat;
+          import android.graphics.drawable.Drawable;
+          import android.view.MotionEvent;
+          import android.widget.HorizontalScrollView;
           import android.graphics.Outline;
           import android.graphics.drawable.GradientDrawable;
           import android.os.Bundle;
@@ -76,8 +84,6 @@ jobs:
           import android.view.View;
           import android.view.ViewGroup;
           import android.view.ViewOutlineProvider;
-          import android.widget.BaseAdapter;
-          import android.widget.GridView;
           import android.widget.ImageView;
           import android.widget.LinearLayout;
           import android.widget.TextClock;
@@ -101,8 +107,7 @@ jobs:
                   LinearLayout root = new LinearLayout(this);
                   root.setOrientation(LinearLayout.VERTICAL);
                   root.setFitsSystemWindows(true);
-                  root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                          new int[]{Color.parseColor("#0F2C59"), Color.parseColor("#2E86DE")}));
+                  root.setBackground(new Waves());
 
                   TextClock time = new TextClock(this);
                   time.setFormat12Hour("h:mm");
@@ -115,19 +120,40 @@ jobs:
                   style(date, 20);
                   root.addView(date);
 
-                  GridView grid = new GridView(this);
-                  grid.setNumColumns(4);
-                  grid.setVerticalSpacing(dp(18));
-                  grid.setPadding(dp(8), dp(24), dp(8), dp(8));
-                  grid.setAdapter(new BaseAdapter() {
-                      @Override public int getCount() { return apps.size(); }
-                      @Override public Object getItem(int i) { return apps.get(i); }
-                      @Override public long getItemId(int i) { return i; }
-                      @Override public View getView(int i, View old, ViewGroup parent) {
-                          return tile(apps.get(i), true);
+              int width = getResources().getDisplayMetrics().widthPixels;
+              final LinearLayout pages = new LinearLayout(this);
+              final HorizontalScrollView scroll = new HorizontalScrollView(this) {
+                  private int startPage;
+                  @Override public boolean dispatchTouchEvent(MotionEvent e) {
+                      if (e.getAction() == MotionEvent.ACTION_DOWN) startPage = Math.round((float) getScrollX() / width);
+                      boolean handled = super.dispatchTouchEvent(e);
+                      if (e.getAction() == MotionEvent.ACTION_UP || e.getAction() == MotionEvent.ACTION_CANCEL) {
+                          int moved = getScrollX() - startPage * width;
+                          int page = startPage + (moved > width / 6 ? 1 : moved < -width / 6 ? -1 : 0);
+                          post(() -> smoothScrollTo(page * width, 0));
                       }
-                  });
-                  root.addView(grid, new LinearLayout.LayoutParams(-1, 0, 1));
+                      return handled;
+                  }
+              };
+              scroll.setHorizontalScrollBarEnabled(false);
+              for (int first = 0; first < apps.size(); first += 16) {
+                  LinearLayout page = new LinearLayout(this);
+                  page.setOrientation(LinearLayout.VERTICAL);
+                  page.setPadding(dp(8), dp(24), dp(8), 0);
+                  for (int r = 0; r < 4; r++) {
+                      LinearLayout row = new LinearLayout(this);
+                      for (int c = 0; c < 4; c++) {
+                          int i = first + r * 4 + c;
+                          View cell = i < apps.size() ? tile(apps.get(i), true) : new View(this);
+                          row.addView(cell, new LinearLayout.LayoutParams(0, -2, 1));
+                      }
+                      page.addView(row, new LinearLayout.LayoutParams(-1, 0, 1));
+                  }
+                  pages.addView(page, new LinearLayout.LayoutParams(width, -1));
+              }
+              scroll.setFillViewport(true);
+              scroll.addView(pages, new ViewGroup.LayoutParams(-2, -1));
+              root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
                   LinearLayout dock = new LinearLayout(this);
                   GradientDrawable glass = new GradientDrawable();
@@ -143,6 +169,29 @@ jobs:
                   p.setMargins(dp(12), dp(6), dp(12), dp(12));
                   root.addView(dock, p);
                   setContentView(root);
+              }
+
+              private static class Waves extends Drawable {
+                  private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                  @Override public void draw(Canvas canvas) {
+                      float w = getBounds().width(), h = getBounds().height();
+                      canvas.drawColor(Color.parseColor("#0B2A5B"));
+                      int[] colors = {0xFF14539A, 0xFF1E7FD0, 0xFF54B4F0};
+                      for (int i = 0; i < colors.length; i++) {
+                          float top = h * (0.45f + i * 0.17f);
+                          Path wave = new Path();
+                          wave.moveTo(0, top);
+                          wave.cubicTo(w * 0.3f, top - h * 0.14f, w * 0.65f, top + h * 0.12f, w, top - h * 0.06f);
+                          wave.lineTo(w, h);
+                          wave.lineTo(0, h);
+                          wave.close();
+                          paint.setColor(colors[i]);
+                          canvas.drawPath(wave, paint);
+                      }
+                  }
+                  @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); }
+                  @Override public void setColorFilter(ColorFilter filter) { paint.setColorFilter(filter); }
+                  @Override public int getOpacity() { return PixelFormat.OPAQUE; }
               }
 
               private void addToDock(LinearLayout dock, Intent intent) {
@@ -169,7 +218,7 @@ jobs:
                       }
                   });
                   icon.setClipToOutline(true);
-                  box.addView(icon, new LinearLayout.LayoutParams(dp(58), dp(58)));
+                  box.addView(icon, new LinearLayout.LayoutParams(dp(62), dp(62)));
                   if (label) {
                       TextView name = new TextView(this);
                       name.setText(app.loadLabel(pm));
